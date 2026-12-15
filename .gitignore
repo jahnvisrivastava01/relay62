@@ -1,0 +1,24 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local SQLite database & optional GeoIP binary
+*.db
+*.sqlite
+*.sqlite3
+data/*.mmdb
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

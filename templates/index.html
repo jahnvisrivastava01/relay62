@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Relay62 — High-Throughput URL Shortener &amp; Click Analytics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/styles.css?v=4.2" />
+</head>
+<body>
+  <div class="ambient-glow"></div>
+
+  <div class="app-shell">
+    <!-- Top Left-Aligned Navigation Bar -->
+    <header class="topbar reveal-stagger">
+      <div class="brand-cluster">
+        <span class="brand-mark">R/62</span>
+        <div class="brand-copy">
+          <span class="brand-name">Relay62</span>
+          <span class="brand-sub">302 Redirects &bull; PostgreSQL / Redis Cache-Aside &amp; Click Analytics</span>
+        </div>
+      </div>
+
+      <div class="toolbar-actions">
+        <div class="status-pill" id="infraBadge">
+          <span class="pulse-dot"></span>
+          <span id="infraLabel">SQLite + Memory Cache</span>
+        </div>
+
+        <div class="status-pill" id="cacheStatusPill">
+          <span id="cacheHitLabel">Cache Hit: 0.0%</span>
+        </div>
+
+        <div class="status-pill" id="latencyPill">
+          <span id="avgLatencyLabel">Avg Redirect: 0.00 ms</span>
+        </div>
+
+        <button id="themeToggle" class="theme-toggle" type="button" aria-label="Toggle dark or light theme">
+          <span class="toggle-track">
+            <span class="toggle-thumb"></span>
+          </span>
+          <span class="toggle-label" id="themeLabel">Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Asymmetric Two-Column Workspace -->
+    <main class="workspace-grid">
+      <!-- Left Column: Hero Copy, Shortener Form & Live Link Registry -->
+      <section class="primary-column">
+        <div class="hero-block reveal-stagger" style="--delay: 0.06s;">
+          <p class="eyebrow">COMPACT BASE62 &bull; CUSTOM ALIASES &bull; SLIDING WINDOW GUARD</p>
+          <h1 class="hero-title">Turn sprawling URLs into <em>instant</em> 302 tracked links.</h1>
+          <p class="hero-description">
+            Supports 1–6 character Base62 slugs, custom aliases, canonical URL deduplication, SSRF/scheme validation, and non-blocking background click analytics.
+          </p>
+
+          <details class="why-drawer">
+            <summary>Why this architecture? (System Design Notes)</summary>
+            <div class="why-grid">
+              <div class="why-item">
+                <strong>PostgreSQL + Base62 Sequences</strong>
+                <span>Uses auto-incrementing primary keys encoded in Base62 for zero-collision slugs and relational cascade deletes.</span>
+              </div>
+              <div class="why-item">
+                <strong>302 Found + Async BackgroundTasks</strong>
+                <span>Returns <code>302 Found</code> immediately from cache/DB, then logs User-Agent, OS, referrer domain, and GeoIP asynchronously.</span>
+              </div>
+              <div class="why-item">
+                <strong>Privacy-Safe Unique Visitors</strong>
+                <span>Computes a daily salted SHA-256 hash of <code>Date + IP + UA</code> so unique visitors are counted without storing raw IPs.</span>
+              </div>
+              <div class="why-item">
+                <strong>Composite Index &amp; Lua Rate Limiter</strong>
+                <span>Indexes <code>(short_code, clicked_at)</code> for fast time-series queries and blocks spam via an atomic Sliding Window limiter.</span>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- URL Creation Form -->
+        <form id="shortenForm" class="shortener-card reveal-stagger" style="--delay: 0.12s;">
+          <div class="input-row">
+            <div class="field-group url-field">
+              <label for="longUrlInput">Destination URL</label>
+              <input
+                type="url"
+                id="longUrlInput"
+                name="long_url"
+                placeholder="https://en.wikipedia.org/wiki/Systems_design"
+                required
+              />
+            </div>
+
+            <div class="field-group alias-field">
+              <label for="customAliasInput">Custom Alias (Optional)</label>
+              <input
+                type="text"
+                id="customAliasInput"
+                name="custom_alias"
+                placeholder="e.g. sys-design"
+                maxlength="24"
+              />
+            </div>
+
+            <div class="field-group expiry-field">
+              <label for="expirySelect">Expiration (TTL)</label>
+              <select id="expirySelect" name="expires_in_minutes">
+                <option value="">Never expires</option>
+                <option value="1">1 minute</option>
+                <option value="5">5 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="1440">24 hours</option>
+                <option value="10080">7 days</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <div class="left-controls">
+              <button type="submit" class="btn-primary" id="submitBtn">
+                <span>Shorten Link</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M5 12h14M13 5l7 7-7 7"/>
+                </svg>
+              </button>
+
+              <label class="checkbox-inline">
+                <input type="checkbox" id="dedupeCheck" checked />
+                <span>Deduplicate identical URLs</span>
+              </label>
+            </div>
+
+            <span class="rate-quota" id="rateQuotaText">Rate Limit: 15 req / 60s</span>
+          </div>
+
+          <!-- Result Banner -->
+          <div id="resultBanner" class="result-banner hidden" aria-live="polite">
+            <div class="result-meta">
+              <span class="badge-tag" id="resultStatusBadge">302 ACTIVE</span>
+              <a id="generatedShortUrl" href="#" target="_blank" rel="noopener noreferrer" class="short-link-output"></a>
+            </div>
+            <div class="result-actions">
+              <button type="button" id="copyBtn" class="btn-ghost">Copy Link</button>
+              <button type="button" id="inspectNewBtn" class="btn-ghost">View Analytics</button>
+            </div>
+          </div>
+
+          <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+        </form>
+
+        <!-- Inline Edit Drawer -->
+        <form id="editDrawer" class="edit-drawer hidden">
+          <div class="edit-drawer-header">
+            <span class="eyebrow">EDIT SHORT LINK &bull; AUTO CACHE SYNC</span>
+            <button type="button" id="closeEditBtn" class="btn-ghost">Cancel</button>
+          </div>
+          <div class="input-row">
+            <div class="field-group">
+              <label for="editLongUrl">Updated Destination URL</label>
+              <input type="url" id="editLongUrl" required />
+            </div>
+            <div class="field-group">
+              <label for="editAlias">Slug / Custom Alias</label>
+              <input type="text" id="editAlias" maxlength="24" required />
+            </div>
+            <div class="field-group">
+              <label for="editExpiry">Reset Expiration</label>
+              <select id="editExpiry">
+                <option value="">Keep current</option>
+                <option value="0">Remove expiration</option>
+                <option value="5">5 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="1440">24 hours</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-footer">
+            <button type="submit" class="btn-primary">Save Changes</button>
+            <span class="rate-quota" id="editingCodeHint"></span>
+          </div>
+        </form>
+
+        <!-- Active Short Links Registry -->
+        <div class="registry-section reveal-stagger" style="--delay: 0.18s;">
+          <div class="section-header">
+            <div>
+              <h2>Active Short Links</h2>
+              <p class="section-sub">Click any slug to test a 302 redirect, or Edit, Delete, and view live click stats.</p>
+            </div>
+            <button type="button" id="refreshLinksBtn" class="btn-ghost">Refresh</button>
+          </div>
+
+          <div id="linksList" class="links-stack"></div>
+        </div>
+      </section>
+
+      <!-- Right Column: Live Click Analytics & System Health Inspector -->
+      <aside class="telemetry-column reveal-stagger" style="--delay: 0.22s;">
+        <div class="telemetry-card">
+          <div class="telemetry-header">
+            <div>
+              <span class="eyebrow">ASYNC BACKGROUND ANALYTICS</span>
+              <h2 id="inspectorTitle">Click &amp; System Analytics</h2>
+            </div>
+            <span class="code-pill" id="inspectorCodePill">No link selected</span>
+          </div>
+
+          <p class="inspector-url" id="inspectorLongUrl">
+            Select a shortened link on the left to view unique visitors, time-series trends, device/OS/browser splits, referrers, and geo metrics.
+          </p>
+
+          <!-- Filter Bar: Time Range + Bot Toggle -->
+          <div class="analytics-controls">
+            <div class="range-pills" id="rangePills">
+              <button type="button" class="range-btn active" data-range="24h">24h</button>
+              <button type="button" class="range-btn" data-range="7d">7d</button>
+              <button type="button" class="range-btn" data-range="30d">30d</button>
+            </div>
+
+            <label class="checkbox-inline">
+              <input type="checkbox" id="includeBotsCheck" />
+              <span>Include bots</span>
+            </label>
+          </div>
+
+          <!-- Core Click Metrics + System Health KPIs -->
+          <div class="kpi-grid">
+            <div class="kpi-box">
+              <span class="kpi-label">Human Clicks</span>
+              <strong class="kpi-value" id="kpiHumanClicks">0</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">Unique Visitors</span>
+              <strong class="kpi-value" id="kpiUniqueVisitors">0</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">Bot / Crawlers</span>
+              <strong class="kpi-value" id="kpiBotClicks">0</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">Cache Hit Rate</span>
+              <strong class="kpi-value" id="kpiCacheRate">0.0%</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">Hits / DB Misses</span>
+              <strong class="kpi-value" id="kpiHitsMisses">0 / 0</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">Avg Redirect</span>
+              <strong class="kpi-value" id="kpiAvgLatency">0.0 ms</strong>
+            </div>
+          </div>
+
+          <!-- Time-Series Click Trend Chart -->
+          <div class="breakdown-group">
+            <div class="group-title-row">
+              <h3>Time-Series Click Trend</h3>
+              <span class="muted-note" id="trendWindowLabel">Last 24 hours (Local Time)</span>
+            </div>
+            <div id="timeSeriesChart" class="trend-chart">
+              <p class="muted-note">Select a link to render time-series activity.</p>
+            </div>
+          </div>
+
+          <!-- Two-Column Breakdown Grid -->
+          <div class="breakdown-two-col">
+            <div class="breakdown-group">
+              <h3>Device</h3>
+              <div id="deviceBreakdown" class="bars-container">
+                <p class="muted-note">No data yet.</p>
+              </div>
+            </div>
+
+            <div class="breakdown-group">
+              <h3>Operating System</h3>
+              <div id="osBreakdown" class="bars-container">
+                <p class="muted-note">No data yet.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="breakdown-two-col">
+            <div class="breakdown-group">
+              <h3>Browser</h3>
+              <div id="browserBreakdown" class="bars-container">
+                <p class="muted-note">No data yet.</p>
+              </div>
+            </div>
+
+            <div class="breakdown-group">
+              <h3>Top Referrers</h3>
+              <div id="referrerBreakdown" class="bars-container">
+                <p class="muted-note">No data yet.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="breakdown-group">
+            <h3>Country / Geo Lookup (Offline MMDB / Edge)</h3>
+            <div id="countryBreakdown" class="bars-container">
+              <p class="muted-note">No data yet.</p>
+            </div>
+          </div>
+
+          <!-- Recent Clicks Stream -->
+          <div class="breakdown-group">
+            <h3>Recent Clicks</h3>
+            <div id="recentClicksList" class="stream-list">
+              <p class="muted-note">No clicks recorded yet.</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Left-Aligned Page Footer -->
+    <footer class="page-footer reveal-stagger" style="--delay: 0.26s;">
+      <span>Made by <em>Jahnvi Srivastava</em></span>
+    </footer>
+  </div>
+
+  <script src="/static/js/app.js?v=4.2"></script>
+</body>
+</html>
