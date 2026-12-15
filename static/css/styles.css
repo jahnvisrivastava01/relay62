@@ -923,3 +923,23 @@ body {
   .input-row { grid-template-columns: 1fr; }
   .why-grid, .breakdown-two-col { grid-template-columns: 1fr; }
 }
+
+@media (max-width: 640px) {
+  .app-shell {
+    padding: 16px 16px 36px 16px;
+  }
+
+  .long-url-truncate {
+    max-width: 100%;
+  }
+
+  .stream-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
