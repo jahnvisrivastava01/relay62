@@ -1,73 +1,105 @@
-# Relay62 — High-Throughput Distributed URL Shortener & Click Analytics
+# Relay62 — High-Throughput URL Shortener & Click Analytics
 
-Relay62 is a read-heavy URL shortening and real-time click analytics service engineered with **FastAPI**, **PostgreSQL (Supabase/Neon)** + SQLite fallback, **Base62 encoding**, **Hybrid Cache-Aside caching** (Upstash Redis or in-memory TTL), **Lua-scripted atomic Sliding Window rate limiting**, and **privacy-safe background click analytics**.
+Relay62 is a full-stack URL shortener and real-time click analytics web application built with **FastAPI**, **SQLAlchemy**, **PostgreSQL**, and a custom responsive frontend. It converts long URLs into compact Base62 slugs or custom aliases, serves fast `302` redirects, and logs visitor telemetry asynchronously in the background.
+
+* **Live Demo:** [https://relay62.onrender.com](https://relay62.onrender.com)
+
 
 ---
 
-## System Architecture & Request Flow
+## Key Features
 
-```mermaid
-flowchart LR
-    Client([Client / Browser])
+* **Base62 Slugs & Custom Aliases:** Generates compact Base62 short codes alongside support for custom aliases and optional link expiration (TTL).
+* **URL Validation & Deduplication:** Validates destination URLs/schemes and optionally deduplicates repeated identical URLs.
+* **Fast `302` Redirects + Async Analytics:** Redirects visitors immediately while logging device, operating system, browser, referrer, country/GeoIP, and bot/human classification asynchronously via `BackgroundTasks`.
+* **Privacy-Safe Daily Unique Visitors:** Computes a daily salted SHA-256 hash (`Date + IP + User-Agent + VISITOR_HASH_SALT`) so daily unique human visitors are counted without storing raw IP addresses.
+* **Interactive Analytics Dashboard:** Displays human vs. bot clicks, unique visitors, cache hit/miss stats, redirect latency, local-time click trend charts (`24h`, `7d`, `30d`), and dark/light theme support.
 
-    subgraph WritePath ["Write Path: POST /api/shorten"]
-        RL["Sliding Window Rate Limiter<br/>(Atomic Redis Lua ZSET / Memory)"]
-        VAL["URL Safety & Canonicalizer<br/>(Blocks javascript:/data:/SSRF)"]
-        DEDUPE{"Deduplicate<br/>Normalized URL?"}
-        B62["Base62 Encoder / Alias Check<br/>(1–6 char zero-collision slug)"]
-    end
+---
 
-    subgraph ReadPath ["Read Path: GET /{short_code}"]
-        CACHE{"Cache-Aside Lookup<br/>(Upstash Redis / TTLCache)"}
-        TTL{"Expired<br/>TTL?"}
-        DB[("PostgreSQL (Supabase / Neon)<br/>or SQLite Async")]
-        REDIR["302 Found Redirect<br/>(Cache-Control: no-store)"]
-        BG["FastAPI BackgroundTasks<br/>(Salted Daily Hash, Bot Filter, GeoIP MMDB, UA/Referer)"]
-    end
+## Tech Stack
 
-    Client -->|POST /api/shorten| RL
-    RL -->|429 Too Many Requests| Client
-    RL -->|Allowed| VAL --> DEDUPE
-    DEDUPE -->|Hit: 200 OK| Client
-    DEDUPE -->|Miss| B62 --> DB
-    B62 -->|Warm Cache| CACHE
-    B62 -->|201 Created| Client
+| Layer | Technologies |
+| --- | --- |
+| **Backend & API** | Python, FastAPI, Uvicorn, Pydantic |
+| **Database & ORM** | PostgreSQL (Supabase), SQLAlchemy (Async), SQLite fallback for local/test runs |
+| **Caching & Rate Limiting** | In-memory cache (with optional Redis support) & sliding-window rate limiting |
+| **Frontend** | HTML5, CSS3 (Dark/Light themes, responsive layout), Vanilla JavaScript |
+| **Deployment** | Render (`render.yaml`) |
 
-    Client -->|GET /:code| CACHE
-    CACHE -->|Hit| TTL
-    CACHE -->|Miss| DB --> TTL
-    TTL -->|Expired: 410 Gone| Client
-    TTL -->|Valid| REDIR -->|Sub-ms Redirect| Client
-    REDIR -.->|Non-blocking| BG -.-> DB
+---
+
+## Project Structure
+
+```text
+relay62_postgres_v4/
+├── app/            # FastAPI routes, database models, caching, rate limiting & analytics
+├── static/         # Frontend CSS and JavaScript
+├── templates/      # Jinja2 HTML templates
+├── tests/          # Automated test suite (pytest)
+├── benchmarks/     # Performance & load scripts
+├── .env.example    # Sample environment variables
+├── .gitignore      # Ignores secrets (.env), virtual environments & local DB files
+├── render.yaml     # Render service configuration
+└── requirements.txt
+
 ```
 
 ---
 
-## Connecting PostgreSQL (Supabase / Neon)
+## Running Locally
 
-1. Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-2. Add your PostgreSQL connection string in `.env`:
-   ```env
-   DATABASE_URL=postgresql+asyncpg://USER:PASSWORD@HOST:5432/postgres
-   ```
-   *(Supports `postgres://`, `postgresql://`, `postgresql+asyncpg://`, `?sslmode=require`, and Supabase PgBouncer port `6543` automatically.)*
-3. Start the server—tables and composite indexes `(short_code, clicked_at)` are created automatically on startup, and the top bar badge switches to **`PostgreSQL + Memory Cache`** (or **`PostgreSQL + Redis`** when `REDIS_URL` is set).
+1. **Clone the repository and enter the project folder:**
+```bash
+git clone https://github.com/jahnvisrivastava01/relay62.git
+cd relay62
 
----
+```
 
-## Quickstart & Verification
 
+2. **Create and activate a virtual environment, then install dependencies:**
 ```bash
 python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
+.venv\Scripts\activate
 pip install -r requirements.txt
 
-# Run automated pytest suite
-pytest -v
-
-# Start the server
-uvicorn app.main:app --reload --port 8000
 ```
+
+
+3. **Configure environment variables:**
+Copy `.env.example` to `.env` and fill in your values (wrap `DATABASE_URL` in quotes if your password contains special characters like `#` or `@`):
+```env
+DATABASE_URL="postgresql://postgres.<project-ref>:<password>@<pooler-host>:5432/postgres"
+VISITOR_HASH_SALT=your-long-random-secret-string
+BASE62_OFFSET=0
+RATE_LIMIT_MAX=15
+RATE_LIMIT_WINDOW_SEC=60
+
+```
+
+
+4. **Start the development server:**
+```bash
+python -m uvicorn app.main:app --reload --port 8000
+
+```
+
+
+Open `[http://127.0.0.1:8000](http://127.0.0.1:8000)` in your browser.
+
+---
+
+## Deployment on Render
+
+* **Build Command:** `pip install -r requirements.txt`
+
+
+* **Start Command:** `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+* **Python Version:** Pin a supported runtime version (such as `3.11.11`) via `.python-version` so dependencies build cleanly with prebuilt wheels.
+* **Environment Variables:** Set `DATABASE_URL`, `VISITOR_HASH_SALT`, `BASE62_OFFSET`, `RATE_LIMIT_MAX`, and `RATE_LIMIT_WINDOW_SEC` in Render's service environment settings.
+
+
+
+---
+
+*Made by Jahnvi Srivastava*
